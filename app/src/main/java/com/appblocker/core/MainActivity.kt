@@ -56,16 +56,16 @@ private fun AppRoot() {
             accessibilityEnabled = BlockerAccessibilityService.isRunning(),
             usageAccessEnabled = usageAccessGranted,
             onGrantAccessibility = {
-                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             },
             onGrantUsageAccess = {
-                startActivity(
+                context.startActivity(
                     Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
-                        data = Uri.parse("package:$packageName")
+                        data = Uri.parse("package:${context.packageName}")
                     }
                 )
             },
-            onRecheck = { usageAccessGranted = hasUsageAccess() }
+            onRecheck = { usageAccessGranted = hasUsageAccess(context) }
         )
     }
 }

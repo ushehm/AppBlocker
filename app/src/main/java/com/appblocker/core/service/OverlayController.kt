@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.*
 import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.appblocker.core.data.Prefs
 import kotlinx.coroutines.delay
@@ -119,7 +120,7 @@ object OverlayController {
     private fun BlockerOverlayContent(
         context: Context,
         packageName: String,
-        onAction: (Action) -> Unit
+        onAction: (Action, Long) -> Unit
     ) {
         val prompt = remember { Prefs.getPrompt(context) }
         var countdown by remember { mutableIntStateOf(5) }
