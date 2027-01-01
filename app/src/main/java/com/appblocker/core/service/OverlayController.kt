@@ -40,57 +40,77 @@ object OverlayController {
     private var rootView: ComposeView? = null
     private var lifecycleOwner: OverlayLifecycleOwner? = null
     private var reShowRunnable: Runnable? = null
+    private var showPending = false
 
     val isShowing: Boolean get() = rootView != null
 
     fun show(context: Context, packageName: String, onAction: (Action, Long) -> Unit) {
-        if (rootView != null) return
+        // Overlay window operations must run on the main thread.
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { show(context, packageName, onAction) }
+            return
+        }
+        // Guard against double-add (two window events arriving back-to-back).
+        if (rootView != null || showPending) return
+        showPending = true
+
         val appContext = context.applicationContext
-
-        val owner = OverlayLifecycleOwner().also {
-            it.onCreate()
-            it.onResume()
-            lifecycleOwner = it
-        }
-
-        val wm = appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val view = ComposeView(appContext).also {
-            it.setViewTreeLifecycleOwner(owner)
-            it.setViewTreeViewModelStoreOwner(owner)
-            it.setViewTreeSavedStateRegistryOwner(owner)
-            it.setContent { BlockerOverlayContent(appContext, packageName, onAction) }
-        }
-
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, // no SYSTEM_ALERT_WINDOW needed
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.CENTER
-        }
+        var owner: OverlayLifecycleOwner? = null
 
         try {
+            val newOwner = OverlayLifecycleOwner().also {
+                it.onCreate()
+                it.onResume()
+            }
+            owner = newOwner
+
+            val wm = appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            val view = ComposeView(appContext).also {
+                it.setViewTreeLifecycleOwner(newOwner)
+                it.setViewTreeViewModelStoreOwner(newOwner)
+                it.setViewTreeSavedStateRegistryOwner(newOwner)
+                it.setContent { BlockerOverlayContent(appContext, packageName, onAction) }
+            }
+
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, // no SYSTEM_ALERT_WINDOW needed
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.CENTER
+            }
+
             wm.addView(view, params)
             rootView = view
-        } catch (_: Exception) {
-            owner.onDestroy()
+            lifecycleOwner = newOwner
+        } catch (t: Throwable) {
+            android.util.Log.e("AppBlockerOverlay", "show() failed", t)
+            try {
+                owner?.onDestroy()
+            } catch (_: Throwable) { }
+        } finally {
+            showPending = false
         }
     }
 
     fun hide() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { hide() }
+            return
+        }
         cancelReShow()
         val view = rootView ?: return
         rootView = null
-        mainHandler.post {
-            try {
-                (view.parent as? WindowManager)?.removeView(view)
-            } catch (_: Exception) { }
+        try {
+            (view.parent as? WindowManager)?.removeView(view)
+        } catch (_: Throwable) { }
+        try {
             lifecycleOwner?.onDestroy()
-            lifecycleOwner = null
-        }
+        } catch (_: Throwable) { }
+        lifecycleOwner = null
     }
 
     // ---------- Allowance expiry re-trigger ----------

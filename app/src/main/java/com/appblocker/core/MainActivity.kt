@@ -128,11 +128,20 @@ private fun SetupRow(done: Boolean, label: String, action: String, onAction: () 
 private fun hasUsageAccess(context: android.content.Context): Boolean =
     try {
         val appOps = context.getSystemService(android.app.AppOpsManager::class.java)
-        val mode = appOps.checkOpNoThrow(
-            android.app.AppOpsManager.OPSTR_GET_USAGE_STATS,
-            android.os.Process.myUid(),
-            context.packageName
-        )
+        val mode = if (android.os.Build.VERSION.SDK_INT >= 29) {
+            appOps.unsafeCheckOpNoThrow(
+                android.app.AppOpsManager.OPSTR_GET_USAGE_STATS,
+                android.os.Process.myUid(),
+                context.packageName
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            appOps.checkOpNoThrow(
+                android.app.AppOpsManager.OPSTR_GET_USAGE_STATS,
+                android.os.Process.myUid(),
+                context.packageName
+            )
+        }
         mode == android.app.AppOpsManager.MODE_ALLOWED
     } catch (_: Exception) {
         false
